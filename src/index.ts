@@ -8,6 +8,8 @@ import { GoogleSheetsClient } from "./sheets";
 import { RawTickerData, StockInputGroup } from "./types";
 
 function resolveApiKey(providerId: string): string {
+  /*
+  // Original multi-provider support (commented out):
   switch (providerId.toLowerCase()) {
     case PROVIDER_IDS.FMP:
       return process.env.FMP_API_KEY?.trim() || CONSTANTS.FMP_API_KEY;
@@ -17,6 +19,16 @@ function resolveApiKey(providerId: string): string {
       return process.env.ALPHA_VANTAGE_API_KEY?.trim() || CONSTANTS.ALPHA_VANTAGE_API_KEY;
     case PROVIDER_IDS.TIINGO:
       return process.env.TIINGO_API_KEY?.trim() || CONSTANTS.TIINGO_API_KEY;
+    default:
+      return "";
+  }
+  */
+
+  switch (providerId.toLowerCase()) {
+    case PROVIDER_IDS.ALPHA_VANTAGE:
+    case "alphavantage":
+    case "alpha_vantage":
+      return process.env.ALPHA_VANTAGE_API_KEY?.trim() || CONSTANTS.ALPHA_VANTAGE_API_KEY;
     default:
       return "";
   }
@@ -57,12 +69,21 @@ function requireApiKey(providerId: string): string {
   const apiKey = resolveApiKey(providerId);
 
   if (!apiKey || apiKey.startsWith("YOUR_")) {
+    /*
+    // Original multi-provider handling (commented out):
     if (providerId.toLowerCase() === PROVIDER_IDS.FMP) {
       logger.error("Missing FinancialModelingPrep API key. Set FMP_API_KEY in environment or update src/constants.ts.");
     } else if (providerId.toLowerCase() === PROVIDER_IDS.ALPHA_VANTAGE || providerId.toLowerCase() === "alphavantage" || providerId.toLowerCase() === "alpha_vantage") {
       logger.error("Missing Alpha Vantage API key. Set ALPHA_VANTAGE_API_KEY in environment or update src/constants.ts.");
     } else if (providerId.toLowerCase() === PROVIDER_IDS.TIINGO) {
       logger.error("Missing Tiingo API key. Set TIINGO_API_KEY in environment or update src/constants.ts.");
+    } else {
+      logger.error(`Missing API key for provider '${providerId}'.`);
+    }
+    */
+
+    if (providerId.toLowerCase() === PROVIDER_IDS.ALPHA_VANTAGE || providerId.toLowerCase() === "alphavantage" || providerId.toLowerCase() === "alpha_vantage") {
+      logger.error("Missing Alpha Vantage API key. Set ALPHA_VANTAGE_API_KEY in environment or update src/constants.ts.");
     } else {
       logger.error(`Missing API key for provider '${providerId}'.`);
     }

@@ -176,7 +176,10 @@ export class AlphaVantageProvider implements MarketDataProvider {
     const ratios: ProviderRatios | null = overviewRecord
       ? {
           priceToSalesRatioTTM: this.getNumber(overviewRecord, "PriceToSalesRatioTTM"),
-          priceToEarningsRatioTTM: this.getNumber(overviewRecord, "PERatio") ?? this.getNumber(overviewRecord, "TrailingPE")
+          // Prefer Alpha Vantage's TrailingPE, fall back to PERatio if TrailingPE is absent
+          priceToEarningsRatioTTM: this.getNumber(overviewRecord, "TrailingPE") ?? this.getNumber(overviewRecord, "PERatio"),
+          // PEG ratio available as "PEGRatio" in Alpha Vantage overview
+          pegRatio: this.getNumber(overviewRecord, "PEGRatio")
         }
       : null;
 

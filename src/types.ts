@@ -31,6 +31,7 @@ export interface ProviderProfile {
 export interface ProviderRatios {
   priceToSalesRatioTTM?: number | string;
   priceToEarningsRatioTTM?: number | string;
+  pegRatio?: number | string;
 }
 
 export interface ProviderPriceChange {

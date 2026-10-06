@@ -132,4 +132,5 @@ export const DASHBOARD_CONFIG_LOOKUP = {
   STOCKS_TIINGO
 } as const;
 
-export const DASHBOARD_CONFIGS: StockInputGroup[] = [STOCKS_FMP, STOCKS_TIINGO];
+// Limit default dashboards to Alpha Vantage only (other configs retained in lookup)
+export const DASHBOARD_CONFIGS: StockInputGroup[] = [STOCKS_AV];
