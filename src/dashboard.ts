@@ -146,7 +146,8 @@ export class DataFetcher {
         cashFlow: batch.cashFlow,
         profile: batch.profile,
         ratios: batch.ratios,
-        priceChange: batch.priceChange
+        priceChange: batch.priceChange,
+        providerOptional: (batch as any).providerOptional
       };
     }
 

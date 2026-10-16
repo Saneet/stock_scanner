@@ -1,4 +1,5 @@
 import { CalculatedMetrics, CellValue, ColumnDefinition, MetricValue, StandardizedMetricsInput } from "./types";
+import { logger } from "./logger";
 
 export const COLUMN_CONFIG: ColumnDefinition[] = [
   { header: "Ticker", note: "Stock Ticker Symbol", format: "string", getValue: d => d.ticker.v, getNote: d => d.ticker.n },
@@ -21,6 +22,7 @@ export const COLUMN_CONFIG: ColumnDefinition[] = [
   { header: "WPR", note: "Weighted Projected Revenue: Last 4 quarter revenue * (1 + Weighted Avg QtQ growth)", format: "large_currency", getValue: d => d.wpr.v, getNote: d => d.wpr.n },
   { header: "AQG", note: "Average Quarter to Quarter growth of the last 4 quarters.", format: "percent", getValue: d => d.aqg.v, getNote: d => d.aqg.n },
   { header: "WAQG", note: "Weighted Avg QtQ growth (0.4 for latest, 0.3, 0.2, 0.1 for oldest).", format: "percent", getValue: d => d.waqg.v, getNote: d => d.waqg.n }
+  ,{ header: "ProjRevΔ", note: "Projected revenue deltas: next 4 projected quarters vs corresponding prior-year quarters.", format: "string", getValue: d => d.projRevDeltas.v, getNote: d => d.projRevDeltas.n }
 ];
 
 class Utils {
@@ -71,7 +73,7 @@ export class MetricsCalculator {
   }
 
   static calculateAll(data: StandardizedMetricsInput): CalculatedMetrics {
-    const { ticker, industry, incomeAnnual, incomeQuarterly, cashFlow, profile, ratios, priceChange } = data;
+    const { ticker, industry, incomeAnnual, incomeQuarterly, cashFlow, profile, ratios, priceChange, providerOptional } = data;
 
     const m: CalculatedMetrics = {
       ticker: this.createField(ticker, "User Input", ticker),
@@ -89,6 +91,7 @@ export class MetricsCalculator {
       qtqStr: this.createField("UNAVAILABLE"),
       aqg: this.createField("UNAVAILABLE"),
       waqg: this.createField("UNAVAILABLE"),
+      projRevDeltas: this.createField("UNAVAILABLE"),
       pr: this.createField("NEG"),
       wpr: this.createField("NEG"),
       svr: this.createField("NEG"),
@@ -226,6 +229,168 @@ export class MetricsCalculator {
           }
         }
       }
+    }
+
+    // Projected revenue deltas using Alpha Vantage EARNINGS_ESTIMATES (providerOptional.earningsEstimatesRaw)
+    try {
+      const estimatesRaw = providerOptional && providerOptional["earningsEstimatesRaw"] ? providerOptional["earningsEstimatesRaw"] : null;
+      logger.debug("Earnings estimates raw (providerOptional.earningsEstimatesRaw)", { ticker, estimatesRaw });
+      const qEstimates: any[] = [];
+      if (estimatesRaw && typeof estimatesRaw === "object") {
+        const arr = (estimatesRaw as any).estimates;
+        logger.debug("Earnings estimates array length", { ticker, length: Array.isArray(arr) ? arr.length : 0 });
+        if (Array.isArray(arr)) {
+          // Collect fiscal quarter entries with valid dates and in the future relative to now
+          const nowMs = Date.now();
+          for (const item of arr) {
+            if (!item || item.horizon !== "fiscal quarter") {
+              logger.debug("Skipping estimate item (horizon mismatch)", { ticker, item });
+              continue;
+            }
+            const d = item.date;
+            if (!d) {
+              logger.debug("Skipping estimate item (missing date)", { ticker, item });
+              continue;
+            }
+            const dt = new Date(d);
+            if (Number.isNaN(dt.getTime())) {
+              logger.debug("Skipping estimate item (invalid date)", { ticker, item });
+              continue;
+            }
+            if (dt.getTime() <= nowMs) {
+              // not a future projection
+              logger.debug("Skipping estimate item (not future)", { ticker, date: d });
+              continue;
+            }
+            qEstimates.push(item);
+          }
+
+          // Sort future projections ascending by date and take the next 4
+          qEstimates.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+          if (qEstimates.length > 4) qEstimates.splice(4);
+        }
+      }
+
+      const projLines: string[] = [];
+      const projNotes: string[] = [];
+
+      logger.debug("Filtered future fiscal-quarter estimates count", { ticker, qEstimatesCount: qEstimates.length });
+      if (qEstimates.length >= 1 && incomeQuarterly.length >= 1) {
+        logger.debug("Using next future fiscal-quarter estimate", { ticker, sample: qEstimates[0] });
+
+        const proj = qEstimates[0];
+        const projRev = Utils.parseNum(proj["revenue_estimate_average"]);
+        const projDateStr = proj["date"] as string | undefined;
+        const projLabel = Formatter.buildQuarterLabel(projDateStr);
+
+        // Historical: same quarter prior year
+        let histRev = 0;
+        let histLabel = "??";
+        if (projDateStr) {
+          try {
+            const projDate = new Date(projDateStr);
+            const histDate = new Date(projDate);
+            histDate.setFullYear(projDate.getFullYear() - 1);
+            histLabel = Formatter.buildQuarterLabel(histDate.toISOString());
+            const histRecord = incomeQuarterly.find(r => Formatter.buildQuarterLabel(r.date) === histLabel);
+            if (histRecord) {
+              histRev = Utils.parseNum(histRecord.revenue);
+              logger.debug("Matched historical quarter for projection", { ticker, projDate: projDateStr, histLabel, histDate: histRecord.date });
+            } else {
+              logger.debug("No matching historical quarter found for projection", { ticker, projDate: projDateStr, histLabel });
+            }
+          } catch (e) {
+            logger.error("Error parsing projection date for historical lookup", e);
+          }
+        }
+
+        // Prior quarter: projDate - 3 months
+        let prevRev = 0;
+        let prevLabel = "??";
+        if (projDateStr) {
+          try {
+            const projDate = new Date(projDateStr);
+            const prevDate = new Date(projDate);
+            prevDate.setMonth(projDate.getMonth() - 3);
+            prevLabel = Formatter.buildQuarterLabel(prevDate.toISOString());
+            const prevRecord = incomeQuarterly.find(r => Formatter.buildQuarterLabel(r.date) === prevLabel);
+            if (prevRecord) {
+              prevRev = Utils.parseNum(prevRecord.revenue);
+              logger.debug("Matched previous quarter for projection", { ticker, projDate: projDateStr, prevLabel, prevDate: prevRecord.date });
+            } else {
+              logger.debug("No matching previous quarter found in incomeQuarterly; attempting fallback to earningsEstimatesRaw", { ticker, projDate: projDateStr, prevLabel });
+              // Fallback: try to find the previous quarter in the earnings estimates raw data (may include historical quarters)
+              try {
+                const estimatesRaw = providerOptional && providerOptional["earningsEstimatesRaw"] ? providerOptional["earningsEstimatesRaw"] : null;
+                if (estimatesRaw && typeof estimatesRaw === "object" && Array.isArray((estimatesRaw as any).estimates)) {
+                  const estArr = (estimatesRaw as any).estimates as any[];
+                  const match = estArr.find(e => Formatter.buildQuarterLabel(e.date) === prevLabel);
+                  if (match) {
+                    prevRev = Utils.parseNum(match["revenue_estimate_average"]);
+                    logger.debug("Fallback: matched previous quarter from earningsEstimatesRaw", { ticker, prevLabel, prevDate: match.date });
+                  } else {
+                    logger.debug("Fallback failed: no matching estimate found in earningsEstimatesRaw", { ticker, prevLabel });
+                  }
+                }
+              } catch (e) {
+                logger.error("Error during fallback lookup in earningsEstimatesRaw", e);
+              }
+            }
+            // If still missing, fall back to most recent actual quarter revenue
+            if (prevRev === 0) {
+              try {
+                const mostRecent = incomeQuarterly[0];
+                if (mostRecent && mostRecent.revenue) {
+                  prevRev = Utils.parseNum(mostRecent.revenue);
+                  projNotes.push(`Fallback prevQuarter from most recent actual quarter ${Formatter.buildQuarterLabel(mostRecent.date)} => ${Formatter.num(prevRev)}`);
+                  logger.debug("Fallback: using most recent actual quarter revenue for previous quarter", { ticker, prevLabel, mostRecent: mostRecent.date });
+                }
+              } catch (e) {
+                // ignore
+              }
+            }
+            // If still missing, fall back to revenueTTM / 4 if available
+            if (prevRev === 0 && providerOptional && providerOptional.revenueTTM) {
+              try {
+                const revTtm = Utils.parseNum(providerOptional.revenueTTM);
+                if (revTtm > 0) {
+                  prevRev = revTtm / 4;
+                  projNotes.push(`Fallback prevQuarter from revenueTTM/4 => ${Formatter.num(prevRev)}`);
+                  logger.debug("Fallback: using revenueTTM/4 for previous quarter", { ticker, prevLabel });
+                }
+              } catch (e) {
+                // ignore
+              }
+            }
+          } catch (e) {
+            logger.error("Error parsing projection date for previous quarter lookup", e);
+          }
+        }
+
+        // Build lines
+        if (histRev === 0) {
+          projLines.push("N/A");
+        } else {
+          const deltaYear = (projRev - histRev) / histRev;
+          projLines.push(`${projLabel} vs ${histLabel}: ${Formatter.toPercentStr(deltaYear)}`);
+          projNotes.push(`${Formatter.num(projRev)} vs ${Formatter.num(histRev)} => (${Formatter.num(projRev)} - ${Formatter.num(histRev)}) / ${Formatter.num(histRev)}`);
+        }
+
+        if (prevRev === 0) {
+          projLines.push("N/A");
+        } else {
+          const deltaPrev = (projRev - prevRev) / prevRev;
+          projLines.push(`${projLabel} vs ${prevLabel}: ${Formatter.toPercentStr(deltaPrev)}`);
+          projNotes.push(`${Formatter.num(projRev)} vs ${Formatter.num(prevRev)} => (${Formatter.num(projRev)} - ${Formatter.num(prevRev)}) / ${Formatter.num(prevRev)}`);
+        }
+      } else {
+        projLines.push("N/A");
+        projNotes.push("Insufficient future projected or historical quarter data");
+      }
+
+      m.projRevDeltas = this.createField(projLines.join("\n"), "Next future projected quarter vs same quarter prior year and prior quarter", projNotes.join("\n"));
+    } catch (err) {
+      m.projRevDeltas = this.createField("N/A", "Projected revenue deltas", String(err));
     }
 
     if (incomeAnnual.length > 1) {

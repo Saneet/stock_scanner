@@ -72,7 +72,7 @@ export interface RawTickerData extends NormalizedTickerBatch {
 // Providers may expose extra data via providerOptional, but formulas should depend on this shape.
 export type StandardizedMetricsInput = Pick<
   RawTickerData,
-  "ticker" | "industry" | "incomeAnnual" | "incomeQuarterly" | "cashFlow" | "profile" | "ratios" | "priceChange"
+  "ticker" | "industry" | "incomeAnnual" | "incomeQuarterly" | "cashFlow" | "profile" | "ratios" | "priceChange" | "providerOptional"
 >;
 
 export interface DashboardDataset {
@@ -127,6 +127,7 @@ export interface CalculatedMetrics {
   qtqStr: MetricValue;
   aqg: MetricValue;
   waqg: MetricValue;
+  projRevDeltas: MetricValue;
   pr: MetricValue;
   wpr: MetricValue;
   svr: MetricValue;

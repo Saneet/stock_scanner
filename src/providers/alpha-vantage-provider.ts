@@ -1,5 +1,7 @@
 import { logger } from "../logger";
 import { CashFlowRecord, IncomeStatementRecord, MarketDataProvider, NormalizedTickerBatch, ProviderProfile, ProviderRatios } from "../types";
+import fs from "fs";
+import path from "path";
 
 type AlphaVantageRecord = Record<string, unknown>;
 
@@ -73,14 +75,44 @@ export class AlphaVantageProvider implements MarketDataProvider {
     const text = await response.text();
     logger.debug(`Received HTTP ${response.status} for Alpha Vantage URL: ${url}`);
 
-    const parsed = this.parseJson(text);
-    if ((response.status === 429 || this.isThrottleResponse(text, parsed)) && retries > 0) {
-      logger.warn(`Alpha Vantage throttled request for ${url}. Retrying after delay.`);
-      await this.delay(5000);
-      return this.fetchJson(url, retries - 1);
-    }
+    try {
+      const urlObj = new URL(url);
+      const params = urlObj.searchParams;
+      const fn = params.get("function") || "unknown";
+      const symbol = params.get("symbol") || "unknown";
+      const dir = path.join(process.cwd(), "logs", "alpha_responses");
+      await fs.promises.mkdir(dir, { recursive: true });
+      const fileName = `${fn}_${symbol}_${Date.now()}.json`;
+      const filePath = path.join(dir, fileName);
+      await fs.promises.writeFile(filePath, text, { encoding: "utf8" });
+      logger.debug(`Wrote Alpha Vantage raw response to ${filePath}`);
 
-    return parsed;
+      const parsed = this.parseJson(text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        try {
+          (parsed as any).__rawFilePath = filePath;
+        } catch (e) {
+          // ignore
+        }
+      }
+
+      if ((response.status === 429 || this.isThrottleResponse(text, parsed)) && retries > 0) {
+        logger.warn(`Alpha Vantage throttled request for ${url}. Retrying after delay.`);
+        await this.delay(5000);
+        return this.fetchJson(url, retries - 1);
+      }
+
+      return parsed;
+    } catch (err) {
+      logger.error("Failed to persist Alpha Vantage response to disk", err);
+      const parsed = this.parseJson(text);
+      if ((response.status === 429 || this.isThrottleResponse(text, parsed)) && retries > 0) {
+        logger.warn(`Alpha Vantage throttled request for ${url}. Retrying after delay.`);
+        await this.delay(5000);
+        return this.fetchJson(url, retries - 1);
+      }
+      return parsed;
+    }
   }
 
   private toRecord(value: unknown): AlphaVantageRecord | null {
@@ -151,6 +183,36 @@ export class AlphaVantageProvider implements MarketDataProvider {
     const incomeRaw = await this.fetchJson(`${this.baseUrl}?function=INCOME_STATEMENT&symbol=${encodedTicker}&apikey=${apiKey}`);
     const cashFlowRaw = await this.fetchJson(`${this.baseUrl}?function=CASH_FLOW&symbol=${encodedTicker}&apikey=${apiKey}`);
     const overviewRaw = await this.fetchJson(`${this.baseUrl}?function=OVERVIEW&symbol=${encodedTicker}&apikey=${apiKey}`);
+    // Fetch earnings estimates (next quarters/years) to support projected revenue deltas
+    const earningsEstimatesRaw = await this.fetchJson(`${this.baseUrl}?function=EARNINGS_ESTIMATES&symbol=${encodedTicker}&apikey=${apiKey}`);
+
+    // Debug logging: report whether earnings estimates were parsed and saved
+    try {
+      const hasEstimates = earningsEstimatesRaw && typeof earningsEstimatesRaw === "object" && (earningsEstimatesRaw as any).estimates && Array.isArray((earningsEstimatesRaw as any).estimates);
+      logger.debug("Earnings estimates fetched", { ticker, hasEstimates: !!hasEstimates });
+
+      // If parsed object lacks estimates, attempt to show the top 50 lines of the saved file for inspection (do not read full file)
+      if (!hasEstimates) {
+        try {
+          const dir = path.join(process.cwd(), "logs", "alpha_responses");
+          const files = await fs.promises.readdir(dir);
+          const matches = files.filter(f => f.startsWith(`EARNINGS_ESTIMATES_${ticker}_`)).sort();
+          const file = matches.length ? matches[matches.length - 1] : null;
+          if (file) {
+            const fp = path.join(dir, file);
+            const text = await fs.promises.readFile(fp, { encoding: "utf8" });
+            const topLines = text.split(/\r?\n/).slice(0, 50).join("\n");
+            logger.debug("Top 50 lines of saved EARNINGS_ESTIMATES response", { ticker, file: fp, topLines });
+          } else {
+            logger.debug("No saved EARNINGS_ESTIMATES file found for ticker", { ticker });
+          }
+        } catch (e) {
+          logger.error("Failed to read saved EARNINGS_ESTIMATES file for debugging", e);
+        }
+      }
+    } catch (e) {
+      logger.error("Error while logging earnings estimates debug info", e);
+    }
 
     const incomeRecord = this.toRecord(incomeRaw);
     const cashFlowRecord = this.toRecord(cashFlowRaw);
@@ -202,7 +264,9 @@ export class AlphaVantageProvider implements MarketDataProvider {
         dividendYield: this.getNumber(overviewRecord, "DividendYield"),
         epsTTM: this.getNumber(overviewRecord, "DilutedEPSTTM") ?? this.getNumber(overviewRecord, "EPS"),
         revenueTTM: this.getNumber(overviewRecord, "RevenueTTM"),
-        grossProfitTTM: this.getNumber(overviewRecord, "GrossProfitTTM")
+        grossProfitTTM: this.getNumber(overviewRecord, "GrossProfitTTM"),
+      // Include raw earnings estimates under providerOptional for downstream metrics
+      earningsEstimatesRaw: earningsEstimatesRaw
       }
     };
   }
