@@ -80,12 +80,15 @@ export class AlphaVantageProvider implements MarketDataProvider {
       const params = urlObj.searchParams;
       const fn = params.get("function") || "unknown";
       const symbol = params.get("symbol") || "unknown";
-      const dir = path.join(process.cwd(), "logs", "alpha_responses");
-      await fs.promises.mkdir(dir, { recursive: true });
-      const fileName = `${fn}_${symbol}_${Date.now()}.json`;
-      const filePath = path.join(dir, fileName);
-      await fs.promises.writeFile(filePath, text, { encoding: "utf8" });
-      logger.debug(`Wrote Alpha Vantage raw response to ${filePath}`);
+
+      if (process.env.DEBUG_STOCK_SCANNER === "1" || process.env.DEBUG_STOCK_SCANNER === "true") {
+        const dir = path.join(process.cwd(), "logs", "alpha_responses");
+        await fs.promises.mkdir(dir, { recursive: true });
+        const fileName = `${fn}_${symbol}_${Date.now()}.json`;
+        const filePath = path.join(dir, fileName);
+        await fs.promises.writeFile(filePath, text, { encoding: "utf8" });
+        logger.debug(`Wrote Alpha Vantage raw response to ${filePath}`);
+      }
 
       const parsed = this.parseJson(text);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {

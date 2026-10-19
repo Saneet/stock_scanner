@@ -50,6 +50,7 @@ export const STOCKS_AV: StockInputGroup = {
   { 'symbol': 'LITE', 'industry': 'DTCR Parts' },
   { 'symbol': 'MOD', 'industry': 'DTCR Parts' },
   { 'symbol': 'NVT', 'industry': 'DTCR Parts' },
+  { 'symbol': 'CAT', 'industry': 'DTCR Parts' },
   { 'symbol': 'BE', 'industry': 'Energy' },
   { 'symbol': 'CEG', 'industry': 'Energy' },
   { 'symbol': 'D', 'industry': 'Energy' },

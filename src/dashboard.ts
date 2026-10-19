@@ -135,7 +135,7 @@ export class DataFetcher {
       if (missingFields.length > 0) {
         const message = `[${ticker}] Missing expected ${this.provider.id} data: ${missingFields.join(", ")}`;
         errorLog.push(message);
-        logger.warn(message);
+        logger.debug(message);
       }
 
       dataset[ticker] = {

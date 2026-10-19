@@ -118,6 +118,7 @@ export interface CalculatedMetrics {
   pctChange: MetricValue;
   ps: MetricValue;
   pe: MetricValue;
+  peg: MetricValue;
   mcap: MetricValue;
   lqr: MetricValue;
   yoy: MetricValue;
