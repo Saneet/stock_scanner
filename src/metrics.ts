@@ -13,6 +13,7 @@ export const COLUMN_CONFIG: ColumnDefinition[] = [
   { header: "ProjRevΔ", note: "Projected revenue deltas: next 4 projected quarters vs corresponding prior-year quarters.", format: "string", getValue: d => d.projRevDeltas.v, getNote: d => d.projRevDeltas.n },
   { header: "MCap", note: "Market Capitalization", format: "large_currency", getValue: d => d.mcap.v, getNote: d => d.mcap.n },
   { header: "Margin", note: "Gross Margin for the last 4 quarters.", format: "string", getValue: d => d.margin.v, getNote: d => d.margin.n },
+  { header: "Net Margin", note: "Net Margin for the last 4 quarters (Alpha Vantage only).", format: "string", getValue: d => d.netMargin.v, getNote: d => d.netMargin.n },
   { header: "FCF Yld", note: "Free Cash Flow Yield.", format: "percent", getValue: d => d.fcf.v, getNote: d => d.fcf.n },
   { header: "P/E", note: "Price to Earnings Ratio (TTM)", format: "number", getValue: d => d.pe.v, getNote: d => d.pe.n },
   { header: "% Change", note: "1W, 1M, 3M, 1Y % Change", format: "string", getValue: d => d.pctChange.v, getNote: d => d.pctChange.n },
@@ -89,6 +90,7 @@ export class MetricsCalculator {
       yoy: this.createField("UNAVAILABLE"),
       latestQoq: this.createField("UNAVAILABLE"),
       margin: this.createField("UNAVAILABLE"),
+      netMargin: this.createField("UNAVAILABLE"),
       fcf: this.createField("UNAVAILABLE"),
       qtqStr: this.createField("UNAVAILABLE"),
       aqg: this.createField("UNAVAILABLE"),
@@ -163,14 +165,22 @@ export class MetricsCalculator {
       const qoqNotes: string[] = [];
       const marginArr: string[] = [];
       const marginNotes: string[] = [];
+      const netMarginArr: string[] = [];
+      const netMarginNotes: string[] = [];
 
       for (let i = 0; i < Math.min(q.length, 5); i++) {
         const rev = Utils.parseNum(q[i]?.revenue);
         const gross = Utils.parseNum(q[i]?.grossProfit);
+        const netIncome = q[i]?.netIncome;
         const lbl = Formatter.buildQuarterLabel(q[i]?.date);
         if (rev !== 0 && i < 4) {
           marginArr.push(`${lbl}: ${Formatter.toPercentStr(gross / rev)}`);
           marginNotes.push(`${lbl} => ${Formatter.num(gross)} / ${Formatter.num(rev)}`);
+          if (netIncome !== undefined && netIncome !== null) {
+            const net = Utils.parseNum(netIncome);
+            netMarginArr.push(`${lbl}: ${Formatter.toPercentStr(net / rev)}`);
+            netMarginNotes.push(`${lbl} => ${Formatter.num(net)} / ${Formatter.num(rev)}`);
+          }
         }
         if (q[i + 1] && i < 4) {
           const prevRev = Utils.parseNum(q[i + 1]?.revenue);
@@ -187,6 +197,9 @@ export class MetricsCalculator {
       }
       if (marginArr.length > 0) {
         m.margin = this.createField(marginArr.join("\n"), "Gross Profit / Total Revenue", marginNotes.join("\n"));
+      }
+      if (netMarginArr.length > 0) {
+        m.netMargin = this.createField(netMarginArr.join("\n"), "Net Income / Total Revenue (Alpha Vantage INCOME_STATEMENT)", netMarginNotes.join("\n"));
       }
 
       if (q.length >= 8) {
@@ -317,6 +330,7 @@ export class MetricsCalculator {
           try {
             const projDate = new Date(projDateStr);
             const prevDate = new Date(projDate);
+            prevDate.setDate(1);
             prevDate.setMonth(projDate.getMonth() - 3);
             prevLabel = Formatter.buildQuarterLabel(prevDate.toISOString());
             const prevRecord = incomeQuarterly.find(r => Formatter.buildQuarterLabel(r.date) === prevLabel);

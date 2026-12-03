@@ -160,7 +160,8 @@ export class AlphaVantageProvider implements MarketDataProvider {
   private mapAnnualIncomeRecord(record: AlphaVantageRecord): IncomeStatementRecord {
     return {
       date: this.getString(record, "fiscalDateEnding"),
-      revenue: this.getNumber(record, "totalRevenue")
+      revenue: this.getNumber(record, "totalRevenue"),
+      netIncome: this.getNumber(record, "netIncome")
     };
   }
 
@@ -168,7 +169,8 @@ export class AlphaVantageProvider implements MarketDataProvider {
     return {
       date: this.getString(record, "fiscalDateEnding"),
       revenue: this.getNumber(record, "totalRevenue"),
-      grossProfit: this.getNumber(record, "grossProfit")
+      grossProfit: this.getNumber(record, "grossProfit"),
+      netIncome: this.getNumber(record, "netIncome")
     };
   }
 

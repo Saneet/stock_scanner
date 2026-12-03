@@ -45,6 +45,7 @@ export interface IncomeStatementRecord {
   date?: string;
   revenue?: number | string;
   grossProfit?: number | string;
+  netIncome?: number | string;
 }
 
 export interface CashFlowRecord {
@@ -124,6 +125,7 @@ export interface CalculatedMetrics {
   yoy: MetricValue;
   latestQoq: MetricValue;
   margin: MetricValue;
+  netMargin: MetricValue;
   fcf: MetricValue;
   qtqStr: MetricValue;
   aqg: MetricValue;

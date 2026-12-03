@@ -95,6 +95,7 @@ This keeps metrics and Google Sheets writing unchanged while allowing provider-s
 
 - Ensure `incomeAnnual` includes at least date + revenue when available.
 - Ensure `incomeQuarterly` includes date + revenue + grossProfit when available.
+- For Alpha Vantage, map `netIncome` from annual and quarterly income statements; Net Margin uses quarterly data.
 - Ensure `cashFlow` includes operatingCashFlow + capitalExpenditure when available.
 - Map quote/company fields into `profile` (price, marketCap, companyName, ceo, ipoDate, etc.).
 - Map valuation fields into `ratios` (`priceToSalesRatioTTM`, `priceToEarningsRatioTTM`).
